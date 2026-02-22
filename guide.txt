@@ -1,0 +1,175 @@
+# KAIZEN TEAMS - SETUP GUIDE
+=========================================
+
+This guide will help you set up "Kaizen Teams" locally in VS Code, configure the Supabase database, and enable the "Simulated Local Integration" mode.
+
+---
+
+## PART 1: LOCAL INSTALLATION
+
+1. **Prerequisites**: Ensure you have Node.js installed (https://nodejs.org/).
+2. **Folder Setup**:
+   - Create a folder named `kaizen-teams`.
+   - Place all the provided files into this folder respecting the folder structure.
+   - You should have:
+     /src (move components, hooks, services, types, translations.ts, App.tsx, index.tsx here)
+     /public
+     package.json
+     vite.config.ts
+     tailwind.config.js
+     postcss.config.js
+     index.html
+
+3. **Install Dependencies**:
+   Open VS Code terminal in this folder and run:
+   ```bash
+   npm install
+   ```
+
+4. **Environment Variables**:
+   Create a file named `.env` in the root folder and paste this:
+   ```env
+   VITE_SUPABASE_URL=your_supabase_project_url
+   VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
+   ```
+   (You will get these keys in Part 2).
+
+5. **Run the App**:
+   ```bash
+   npm run dev
+   ```
+   Open the Local URL (usually http://localhost:5173) in your browser.
+
+---
+
+## PART 2: SUPABASE DATABASE SETUP
+
+1. Go to https://supabase.com and create a new project.
+2. Go to **Project Settings > API** to find your `URL` and `anon public` key. Paste them into your `.env` file.
+3. Go to the **SQL Editor** in the left sidebar.
+4. Paste and Run the following SQL script. 
+   
+   *NOTE: These policies are configured for "Demo Mode" to allow the simulated local users to read/write without real authentication.*
+
+```sql
+-- 1. Enable Realtime & Cron
+create extension if not exists "pg_cron";
+
+-- 2. Create Tables
+create table profiles (
+  id uuid primary key, -- relaxed constraint for demo
+  username text,
+  avatar_url text,
+  status text default 'online',
+  updated_at timestamp with time zone
+);
+
+create table workspaces (
+  id uuid default gen_random_uuid() primary key,
+  name text not null,
+  slug text unique not null,
+  created_at timestamp with time zone default now()
+);
+
+create table channels (
+  id uuid default gen_random_uuid() primary key,
+  workspace_id uuid references workspaces(id) on delete cascade,
+  name text not null,
+  type text default 'text',
+  created_at timestamp with time zone default now()
+);
+
+create table messages (
+  id uuid default gen_random_uuid() primary key,
+  channel_id uuid references channels(id) on delete cascade,
+  user_id uuid references profiles(id) on delete set null,
+  content text,
+  file_url text,
+  file_type text,
+  created_at timestamp with time zone default now()
+);
+
+create table meetings (
+  id uuid default gen_random_uuid() primary key,
+  title text,
+  started_by uuid references profiles(id),
+  started_at timestamp with time zone default now(),
+  scheduled_for timestamp with time zone,
+  active_participants uuid[] default '{}'
+);
+
+-- 3. Enable Storage (Create a bucket named 'channel-files')
+insert into storage.buckets (id, name, public) values ('channel-files', 'channel-files', true);
+
+-- 4. Set Up Realtime Permissions
+alter publication supabase_realtime add table messages;
+alter publication supabase_realtime add table meetings;
+
+-- 5. Row Level Security (RLS) - OPEN FOR DEMO
+-- This allows our simulated "Local Users" to chat without real Auth accounts
+alter table profiles enable row level security;
+create policy "Public profiles select" on profiles for select using (true);
+create policy "Public profiles insert" on profiles for insert with check (true);
+create policy "Public profiles update" on profiles for update using (true);
+
+alter table messages enable row level security;
+create policy "Public messages select" on messages for select using (true);
+create policy "Public messages insert" on messages for insert with check (true);
+
+alter table meetings enable row level security;
+create policy "Public meetings select" on meetings for select using (true);
+create policy "Public meetings insert" on meetings for insert with check (true);
+create policy "Public meetings update" on meetings for update using (true);
+
+-- 6. Auto-Delete Old Messages (Run daily)
+select cron.schedule(
+  'delete-old-messages',
+  '0 0 * * *', -- Every day at midnight
+  $$ delete from messages where created_at < now() - interval '6 months'; $$
+);
+```
+
+---
+
+## PART 3: SIMULATED AUTHENTICATION (Auto-Fill)
+
+To avoid complex API registration with Google/Microsoft for this demo version, the application is pre-configured with a **Smart Simulation Engine**.
+
+1. **How it works**:
+   - When you click "Continue with Microsoft/Google", the app simulates scanning your local environment.
+   - It will "auto-fill" a profile for you (mimicking reading from Outlook/Windows).
+   - You can confirm this identity and enter the app immediately.
+
+2. **No Setup Required**:
+   - You do **not** need to register apps in Azure Portal or Google Cloud Console.
+   - You do **not** need to configure OAuth Redirect URIs.
+   - Just ensure your `.env` file has the Supabase URL and Key from Part 2.
+
+3. **Testing**:
+   - You can open the app in Incognito mode to simulate a second user.
+   - The app will generate a unique ID for each session, allowing you to test Video Calls and Chat between two "simulated" users on the same machine.
+
+---
+
+## PART 4: PROJECT STRUCTURE
+
+Ensure your local files are arranged like this for `npm start` to work:
+
+kaizen-teams/
+├── public/
+├── src/
+│   ├── components/
+│   ├── hooks/
+│   ├── services/
+│   ├── types.ts
+│   ├── translations.ts
+│   ├── App.tsx
+│   ├── index.tsx
+│   └── index.css  (Created automatically)
+├── .env
+├── index.html
+├── package.json
+├── postcss.config.js
+├── tailwind.config.js
+├── guide.txt
+└── vite.config.ts

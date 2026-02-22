@@ -1,0 +1,8 @@
+{
+  "name": "Kaizen Teams",
+  "description": "A comprehensive collaboration platform featuring Supabase for backend services (Auth, DB, Realtime) and native WebRTC for group video calling.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ]
+}
